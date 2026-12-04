@@ -9,17 +9,35 @@ from app.config import settings
 class OpenAILLMProvider(BaseLLMProvider):
     """
     Production-grade LLM provider adapter using the official OpenAI SDK.
-    Fully compatible with OpenAI models (gpt-4o, gpt-4o-mini) and Grok/xAI via base_url.
+    Compatible with OpenAI (gpt-4o), Groq (llama-3.3-70b-versatile), and xAI Grok via base_url.
     """
 
     def __init__(self, provider: str = "openai"):
         self.provider = provider
-        if provider == "grok":
-            self.client = openai.OpenAI(
-                api_key=settings.xai_api_key or "missing_key",
-                base_url=settings.xai_base_url
+        if provider == "groq":
+            api_key = settings.groq_api_key or (
+                settings.xai_api_key if settings.xai_api_key.startswith("gsk_") else ""
             )
-            self.model = settings.xai_model
+            self.client = openai.OpenAI(
+                api_key=api_key or "missing_key",
+                base_url=settings.groq_base_url,
+            )
+            self.model = settings.groq_model
+        elif provider == "grok":
+            # Auto-route if user placed a Groq key (gsk_...) in XAI_API_KEY
+            if settings.xai_api_key.startswith("gsk_"):
+                self.provider = "groq"
+                self.client = openai.OpenAI(
+                    api_key=settings.xai_api_key,
+                    base_url=settings.groq_base_url,
+                )
+                self.model = settings.groq_model
+            else:
+                self.client = openai.OpenAI(
+                    api_key=settings.xai_api_key or "missing_key",
+                    base_url=settings.xai_base_url,
+                )
+                self.model = settings.xai_model
         else:
             self.client = openai.OpenAI(
                 api_key=settings.openai_api_key or "missing_key"
@@ -47,16 +65,29 @@ class OpenAILLMProvider(BaseLLMProvider):
                     "name": m.get("name"),
                     "content": json.dumps(content) if not isinstance(content, str) else content
                 })
-            elif role == "assistant" and "tool_calls" in m:
+            elif role == "assistant" and m.get("tool_calls"):
+                openai_tool_calls = []
+                for tc in m["tool_calls"]:
+                    if "function" in tc:
+                        openai_tool_calls.append(tc)
+                    else:
+                        openai_tool_calls.append({
+                            "id": tc.get("id", "call_default"),
+                            "type": "function",
+                            "function": {
+                                "name": tc.get("name"),
+                                "arguments": json.dumps(tc.get("args", {}))
+                            }
+                        })
                 formatted_messages.append({
                     "role": "assistant",
-                    "content": content or "",
-                    "tool_calls": m.get("tool_calls")
+                    "content": content,
+                    "tool_calls": openai_tool_calls
                 })
             else:
                 formatted_messages.append({
                     "role": role,
-                    "content": content
+                    "content": content or ""
                 })
 
         try:
@@ -80,7 +111,7 @@ class OpenAILLMProvider(BaseLLMProvider):
             calls = []
             for tc in msg.tool_calls:
                 try:
-                    parsed_args = json.loads(tc.function.arguments)
+                    parsed_args = json.loads(tc.function.arguments) if tc.function.arguments else {}
                 except Exception:
                     parsed_args = {}
                 calls.append({

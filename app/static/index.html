@@ -11,14 +11,18 @@
 </head>
 <body>
   <div class="portal-layout">
+    <!-- Mobile Backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
     <!-- Sidebar Navigation -->
-    <aside class="sidebar">
+    <aside id="sidebar" class="sidebar">
       <div class="sidebar-brand">
         <span class="brand-logo">⚡</span>
-        <div>
+        <div class="brand-text">
           <h1 class="brand-name">PulseOps</h1>
           <span class="brand-sub">Northstar Checkout Ops</span>
         </div>
+        <button id="sidebar-close-btn" class="icon-btn sidebar-close-btn" aria-label="Close navigation">✕</button>
       </div>
 
       <nav class="nav-links">
@@ -57,13 +61,18 @@
       <!-- Top Header -->
       <header class="portal-header">
         <div class="header-left">
-          <h2 id="view-title" class="view-title">Operations Agent</h2>
-          <span class="view-desc" id="view-desc">Autonomous multi-step triage and safe Human-In-The-Loop actions</span>
+          <button id="mobile-menu-btn" class="icon-btn mobile-menu-btn" aria-label="Open navigation">☰</button>
+          <div class="header-titles">
+            <h2 id="view-title" class="view-title">Operations Agent</h2>
+            <span class="view-desc" id="view-desc">Autonomous multi-step triage and safe Human-In-The-Loop actions</span>
+          </div>
         </div>
         <div class="header-actions">
-          <select id="engine-select" class="select-pill">
+          <select id="engine-select" class="select-pill" aria-label="Select LLM Engine">
             <option value="mock" selected>⚡ Offline Mock Mode (0 Cost)</option>
-            <option value="live">🧠 Live OpenAI (gpt-4o)</option>
+            <option value="live:groq">🚀 Live Groq (gpt-oss-120b)</option>
+            <option value="live:openai">🧠 Live OpenAI (gpt-4o)</option>
+            <option value="live:grok">🌌 Live xAI (grok-beta)</option>
           </select>
           <button id="new-chat-btn" class="btn btn-secondary">＋ Fresh Session</button>
         </div>
@@ -71,7 +80,15 @@
 
       <!-- View 1: Agent Chat & Traces -->
       <section id="chat-view" class="view-panel active">
-        <div class="chat-layout">
+        <!-- Responsive Pane Switcher (< 1080px) -->
+        <div class="mobile-pane-switch">
+          <button class="pane-btn active" data-pane="chat">💬 Conversation</button>
+          <button class="pane-btn" data-pane="traces">
+            ⚡ Live Traces <span id="mobile-trace-count" class="pane-badge">0</span>
+          </button>
+        </div>
+
+        <div id="chat-layout" class="chat-layout">
           <!-- Chat Feed Column -->
           <div class="chat-column">
             <!-- Quick Chips -->
@@ -97,11 +114,11 @@
 
             <!-- Input Bar -->
             <form id="chat-form" class="chat-input-bar">
-              <input 
-                type="text" 
-                id="chat-input" 
-                class="text-input" 
-                placeholder="Ask questions about services, runbooks, or draft an incident..." 
+              <input
+                type="text"
+                id="chat-input"
+                class="text-input"
+                placeholder="Ask questions about services, runbooks, or draft an incident..."
                 autocomplete="off"
                 required
               />
@@ -109,16 +126,51 @@
             </form>
           </div>
 
+          <!-- Resizable Split Handle (Desktop) -->
+          <div
+            id="traces-resizer"
+            class="traces-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize Live Telemetry Traces panel (double-click to reset)"
+            title="Drag to resize · Double-click to reset"
+            tabindex="0"
+          >
+            <span class="resizer-grip"></span>
+          </div>
+
           <!-- Live Traces Drawer -->
-          <aside class="traces-drawer">
+          <aside id="traces-drawer" class="traces-drawer">
             <div class="drawer-header">
-              <h3>Live Telemetry Traces</h3>
-              <span id="trace-count-pill" class="badge-pill">0 steps</span>
+              <div class="drawer-title-group">
+                <h3>Live Telemetry Traces</h3>
+                <span id="trace-count-pill" class="badge-pill">0 steps</span>
+              </div>
+              <button
+                id="traces-collapse-btn"
+                class="icon-btn drawer-toggle-btn"
+                type="button"
+                title="Collapse / expand traces panel"
+                aria-label="Collapse telemetry traces panel"
+              >❯</button>
             </div>
             <div id="traces-stream-container" class="traces-stream">
               <div class="empty-state">No tool calls executed in this turn.</div>
             </div>
           </aside>
+
+          <!-- Collapsed Traces Restore Tab (Desktop) -->
+          <button
+            id="traces-expand-btn"
+            class="traces-expand-tab"
+            type="button"
+            title="Expand Live Telemetry Traces"
+            aria-label="Expand telemetry traces panel"
+          >
+            <span>❮</span>
+            <span class="expand-label">Traces</span>
+            <span id="collapsed-trace-count" class="pane-badge">0</span>
+          </button>
         </div>
       </section>
 

@@ -149,7 +149,7 @@ def run_evaluation_suite(
 def main():
     parser = argparse.ArgumentParser(description="PulseOps Evaluation Runner")
     parser.add_argument("--mode", choices=["mock", "live"], default="mock", help="Engine execution mode")
-    parser.add_argument("--provider", choices=["openai", "grok"], default="openai", help="Live LLM provider")
+    parser.add_argument("--provider", choices=["openai", "groq", "grok"], default="openai", help="Live LLM provider")
     parser.add_argument("--cases", type=Path, default=Path(__file__).resolve().parent / "cases.jsonl", help="Golden cases JSONL path")
     parser.add_argument("--out-md", type=Path, default=Path(__file__).resolve().parent / "results.sample.md", help="Markdown scorecard path")
     parser.add_argument("--out-json", type=Path, default=Path(__file__).resolve().parent / "results.sample.json", help="JSON results path")

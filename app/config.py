@@ -1,20 +1,26 @@
+import os
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    # Engine Execution Mode: 'mock' (offline) or 'live' (OpenAI / Grok)
+    # Engine Execution Mode: 'mock' (offline) or 'live' (OpenAI / Groq / Grok)
     llm_mode: Literal["mock", "live"] = "mock"
 
     # Active LLM Provider
-    llm_provider: Literal["openai", "grok"] = "openai"
+    llm_provider: Literal["openai", "groq", "grok"] = "openai"
 
     # OpenAI Settings
     openai_api_key: str = ""
     openai_model: str = "gpt-4o"
+
+    # Groq Settings
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
 
     # Grok / xAI Settings
     xai_api_key: str = ""
@@ -40,3 +46,18 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+_env_path = settings.project_root / ".env"
+_last_env_mtime: Optional[float] = _env_path.stat().st_mtime if _env_path.exists() else None
+
+
+def refresh_settings_if_changed() -> Settings:
+    """Reload settings in-place if .env was modified after process startup."""
+    global _last_env_mtime
+    if _env_path.exists():
+        mtime = _env_path.stat().st_mtime
+        if _last_env_mtime is None or mtime > _last_env_mtime:
+            fresh = Settings()
+            for field_name in fresh.model_fields:
+                setattr(settings, field_name, getattr(fresh, field_name))
+            _last_env_mtime = mtime
+    return settings

@@ -129,7 +129,7 @@ def main():
     parser = argparse.ArgumentParser(description="PulseOps CLI Assistant")
     parser.add_argument("--demo", action="store_true", help="Run canned end-to-end demo flow")
     parser.add_argument("--mode", choices=["mock", "live"], default="mock", help="Engine mode (mock or live)")
-    parser.add_argument("--provider", choices=["openai", "grok"], default="openai", help="Live LLM provider")
+    parser.add_argument("--provider", choices=["openai", "groq", "grok"], default="openai", help="Live LLM provider")
     args = parser.parse_args()
 
     # Initialize DB

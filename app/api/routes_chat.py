@@ -17,7 +17,7 @@ class ChatRequest(BaseModel):
     conversation_id: Optional[str] = Field(default=None, description="Conversation session ID")
     message: str = Field(min_length=1, description="User prompt or instruction")
     mode: Optional[str] = Field(default=None, description="Override engine mode: 'mock' or 'live'")
-    provider: Optional[str] = Field(default=None, description="Override LLM provider: 'openai' or 'grok'")
+    provider: Optional[str] = Field(default=None, description="Override LLM provider: 'openai', 'groq', or 'grok'")
 
 
 class ChatResponse(BaseModel):

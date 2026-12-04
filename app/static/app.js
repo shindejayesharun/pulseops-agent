@@ -1,14 +1,29 @@
 let conversationId = 'conv_' + Math.random().toString(36).substring(2, 14);
 
 // DOM Elements
+const sidebar = document.getElementById('sidebar');
+const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+const sidebarCloseBtn = document.getElementById('sidebar-close-btn');
+
 const navLinks = document.querySelectorAll('.nav-link');
 const viewPanels = document.querySelectorAll('.view-panel');
 const viewTitle = document.getElementById('view-title');
 const viewDesc = document.getElementById('view-desc');
 
+const chatLayout = document.getElementById('chat-layout');
+const paneBtns = document.querySelectorAll('.pane-btn');
+const mobileTraceCount = document.getElementById('mobile-trace-count');
+const collapsedTraceCount = document.getElementById('collapsed-trace-count');
+const tracesResizer = document.getElementById('traces-resizer');
+const tracesDrawer = document.getElementById('traces-drawer');
+const tracesCollapseBtn = document.getElementById('traces-collapse-btn');
+const tracesExpandBtn = document.getElementById('traces-expand-btn');
+
 const chatMessages = document.getElementById('chat-messages');
 const chatForm = document.getElementById('chat-form');
 const chatInput = document.getElementById('chat-input');
+const sendBtn = document.getElementById('send-btn');
 const engineSelect = document.getElementById('engine-select');
 const engineBadge = document.getElementById('engine-badge');
 const newChatBtn = document.getElementById('new-chat-btn');
@@ -20,6 +35,149 @@ const ticketsContainer = document.getElementById('tickets-container');
 const prsContainer = document.getElementById('prs-container');
 const ticketBadge = document.getElementById('ticket-count-badge');
 const prBadge = document.getElementById('pr-count-badge');
+
+// Mobile Sidebar Drawer Controls
+function openSidebar() {
+  sidebar.classList.add('open');
+  sidebarBackdrop.classList.add('open');
+}
+
+function closeSidebar() {
+  sidebar.classList.remove('open');
+  sidebarBackdrop.classList.remove('open');
+}
+
+if (mobileMenuBtn) mobileMenuBtn.addEventListener('click', openSidebar);
+if (sidebarCloseBtn) sidebarCloseBtn.addEventListener('click', closeSidebar);
+if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', closeSidebar);
+
+// Resizable & Collapsible Live Telemetry Traces Panel (Desktop)
+const TRACES_WIDTH_KEY = 'pulseops_traces_width';
+const TRACES_COLLAPSED_KEY = 'pulseops_traces_collapsed';
+const DEFAULT_TRACES_WIDTH = 410;
+const MIN_TRACES_WIDTH = 260;
+const MIN_CHAT_WIDTH = 320;
+
+function clampTracesWidth(width) {
+  const layoutWidth = chatLayout ? chatLayout.clientWidth : window.innerWidth;
+  const maxAllowed = Math.max(MIN_TRACES_WIDTH, layoutWidth - MIN_CHAT_WIDTH - 10);
+  return Math.round(Math.min(Math.max(width, MIN_TRACES_WIDTH), maxAllowed));
+}
+
+function applyTracesWidth(width, persist = false) {
+  if (!chatLayout) return;
+  const clamped = clampTracesWidth(width);
+  chatLayout.style.setProperty('--traces-width', `${clamped}px`);
+  if (persist) {
+    try { localStorage.setItem(TRACES_WIDTH_KEY, String(clamped)); } catch (_) {}
+  }
+}
+
+function setTracesCollapsed(collapsed, persist = true) {
+  if (!chatLayout) return;
+  chatLayout.classList.toggle('traces-collapsed', collapsed);
+  if (persist) {
+    try { localStorage.setItem(TRACES_COLLAPSED_KEY, collapsed ? '1' : '0'); } catch (_) {}
+  }
+}
+
+// Restore saved width & collapsed state
+(function initResizableTraces() {
+  try {
+    const savedWidth = parseInt(localStorage.getItem(TRACES_WIDTH_KEY) || '', 10);
+    if (!Number.isNaN(savedWidth)) {
+      applyTracesWidth(savedWidth, false);
+    } else {
+      applyTracesWidth(DEFAULT_TRACES_WIDTH, false);
+    }
+    if (localStorage.getItem(TRACES_COLLAPSED_KEY) === '1') {
+      setTracesCollapsed(true, false);
+    }
+  } catch (_) {}
+})();
+
+if (tracesCollapseBtn) {
+  tracesCollapseBtn.addEventListener('click', () => setTracesCollapsed(true, true));
+}
+if (tracesExpandBtn) {
+  tracesExpandBtn.addEventListener('click', () => setTracesCollapsed(false, true));
+}
+
+if (tracesResizer && chatLayout) {
+  let isDraggingSplit = false;
+
+  tracesResizer.addEventListener('pointerdown', (e) => {
+    if (window.innerWidth <= 1080) return;
+    isDraggingSplit = true;
+    tracesResizer.classList.add('active');
+    document.body.classList.add('resizing-split');
+    tracesResizer.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+
+  tracesResizer.addEventListener('pointermove', (e) => {
+    if (!isDraggingSplit) return;
+    const rect = chatLayout.getBoundingClientRect();
+    const newWidth = rect.right - e.clientX;
+    applyTracesWidth(newWidth, false);
+  });
+
+  const stopDragging = (e) => {
+    if (!isDraggingSplit) return;
+    isDraggingSplit = false;
+    tracesResizer.classList.remove('active');
+    document.body.classList.remove('resizing-split');
+    if (tracesDrawer) {
+      applyTracesWidth(tracesDrawer.getBoundingClientRect().width, true);
+    }
+    if (e && tracesResizer.hasPointerCapture && tracesResizer.hasPointerCapture(e.pointerId)) {
+      tracesResizer.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  tracesResizer.addEventListener('pointerup', stopDragging);
+  tracesResizer.addEventListener('pointercancel', stopDragging);
+
+  // Double-click handle to reset to default width
+  tracesResizer.addEventListener('dblclick', () => {
+    applyTracesWidth(DEFAULT_TRACES_WIDTH, true);
+  });
+
+  // Keyboard resizing support (ArrowLeft / ArrowRight / Enter to reset)
+  tracesResizer.addEventListener('keydown', (e) => {
+    const current = tracesDrawer ? tracesDrawer.getBoundingClientRect().width : DEFAULT_TRACES_WIDTH;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      applyTracesWidth(current + 24, true);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      applyTracesWidth(current - 24, true);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      applyTracesWidth(DEFAULT_TRACES_WIDTH, true);
+    }
+  });
+}
+
+window.addEventListener('resize', () => {
+  if (window.innerWidth > 1080 && tracesDrawer && !chatLayout.classList.contains('traces-collapsed')) {
+    const current = parseInt(chatLayout.style.getPropertyValue('--traces-width') || DEFAULT_TRACES_WIDTH, 10);
+    if (!Number.isNaN(current)) applyTracesWidth(current, false);
+  }
+});
+
+// Responsive Chat vs. Traces Pane Switcher (< 1080px)
+paneBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    paneBtns.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    if (btn.dataset.pane === 'traces') {
+      chatLayout.classList.add('show-traces');
+    } else {
+      chatLayout.classList.remove('show-traces');
+    }
+  });
+});
 
 // Navigation Switching
 const viewMeta = {
@@ -41,23 +199,60 @@ navLinks.forEach(link => {
     viewTitle.textContent = viewMeta[target].title;
     viewDesc.textContent = viewMeta[target].desc;
 
+    closeSidebar();
+
     if (target === 'services-view') loadServices();
     if (target === 'tickets-view') loadTickets();
     if (target === 'prs-view') loadPRs();
   });
 });
 
-// Engine Select
-engineSelect.addEventListener('change', (e) => {
-  const mode = e.target.value;
+function getSelectedEngine() {
+  const val = engineSelect.value;
+  if (val.startsWith('live:')) {
+    return { mode: 'live', provider: val.split(':')[1] };
+  }
+  if (val === 'live') {
+    return { mode: 'live', provider: 'openai' };
+  }
+  return { mode: 'mock', provider: 'openai' };
+}
+
+function updateEngineBadge() {
+  const { mode, provider } = getSelectedEngine();
   if (mode === 'live') {
     engineBadge.className = 'engine-badge badge-live';
-    engineBadge.textContent = 'Live OpenAI (gpt-4o)';
+    if (provider === 'groq') {
+      engineBadge.textContent = 'Live Groq (gpt-oss-120b)';
+    } else if (provider === 'grok') {
+      engineBadge.textContent = 'Live xAI (grok-beta)';
+    } else {
+      engineBadge.textContent = 'Live OpenAI (gpt-4o)';
+    }
   } else {
     engineBadge.className = 'engine-badge badge-mock';
     engineBadge.textContent = 'Mock Planner (0 Cost)';
   }
-});
+}
+
+// Engine Select
+engineSelect.addEventListener('change', updateEngineBadge);
+
+// Sync engine select with backend /api/health on startup
+fetch('/api/health')
+  .then(r => r.json())
+  .then(h => {
+    if (h.llm_mode === 'live') {
+      const targetVal = `live:${h.llm_provider || 'openai'}`;
+      if ([...engineSelect.options].some(o => o.value === targetVal)) {
+        engineSelect.value = targetVal;
+      }
+    } else {
+      engineSelect.value = 'mock';
+    }
+    updateEngineBadge();
+  })
+  .catch(() => {});
 
 // New Chat
 newChatBtn.addEventListener('click', () => {
@@ -70,6 +265,8 @@ newChatBtn.addEventListener('click', () => {
   `;
   tracesContainer.innerHTML = '<div class="empty-state">No tool calls executed in this turn.</div>';
   traceCountPill.textContent = '0 steps';
+  if (mobileTraceCount) mobileTraceCount.textContent = '0';
+  if (collapsedTraceCount) collapsedTraceCount.textContent = '0';
 });
 
 // Quick Chips
@@ -80,27 +277,36 @@ document.querySelectorAll('.chip').forEach(chip => {
   });
 });
 
+let isSending = false;
+
 // SSE Streaming / Chat Form Submit
 chatForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (isSending) return;
   const text = chatInput.value.trim();
   if (!text) return;
+
+  isSending = true;
+  sendBtn.disabled = true;
+  sendBtn.textContent = 'Running...';
 
   appendUserMessage(text);
   chatInput.value = '';
 
   const assistantMsg = appendAssistantPlaceholder();
   const msgBody = assistantMsg.querySelector('.msg-body');
+  const engine = getSelectedEngine();
+  let receivedDone = false;
 
   try {
-    // Attempt Server-Sent Events (SSE) streaming endpoint first
     const res = await fetch('/api/chat/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         conversation_id: conversationId,
         message: text,
-        mode: engineSelect.value
+        mode: engine.mode,
+        provider: engine.provider
       })
     });
 
@@ -117,54 +323,82 @@ chatForm.addEventListener('submit', async (e) => {
       if (done) break;
 
       buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop(); // keep last incomplete line
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop(); // retain incomplete trailing frame
 
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (line.startsWith('event: ')) {
-          const eventType = line.replace('event: ', '');
-          const nextDataLine = lines[i + 1] ? lines[i + 1].trim() : '';
-          if (nextDataLine.startsWith('data: ')) {
-            const dataPayload = JSON.parse(nextDataLine.replace('data: ', ''));
-            handleStreamEvent(eventType, dataPayload, msgBody);
-            i++; // skip data line
+      for (const frame of frames) {
+        if (!frame.trim()) continue;
+        let eventType = 'message';
+        const dataLines = [];
+        for (const rawLine of frame.split(/\r?\n/)) {
+          if (rawLine.startsWith('event:')) {
+            eventType = rawLine.slice(6).trim();
+          } else if (rawLine.startsWith('data:')) {
+            dataLines.push(rawLine.slice(5).trim());
+          }
+        }
+        if (dataLines.length > 0) {
+          try {
+            const payload = JSON.parse(dataLines.join('\n'));
+            if (eventType === 'done') receivedDone = true;
+            handleStreamEvent(eventType, payload, msgBody);
+          } catch (parseErr) {
+            console.warn('SSE frame parse warning:', parseErr);
           }
         }
       }
     }
 
-    refreshTraces();
+    if (!receivedDone) {
+      // If stream closed before 'done' frame was parsed cleanly, fall back once
+      throw new Error('Incomplete SSE stream');
+    }
+
+    await refreshTraces();
+    refreshHeaderCounts();
 
   } catch (err) {
-    // Fallback to standard POST /api/chat
-    try {
-      const fallbackRes = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          conversation_id: conversationId,
-          message: text,
-          mode: engineSelect.value
-        })
-      });
-      const data = await fallbackRes.json();
-      msgBody.innerHTML = formatMarkdown(data.response);
-      refreshTraces();
-    } catch (fallbackErr) {
-      msgBody.innerHTML = `<span style="color:var(--accent-red)">Error: ${fallbackErr.message}</span>`;
+    if (!receivedDone) {
+      try {
+        const fallbackRes = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            conversation_id: conversationId,
+            message: text,
+            mode: engine.mode,
+            provider: engine.provider
+          })
+        });
+        if (!fallbackRes.ok) {
+          throw new Error(`HTTP ${fallbackRes.status}`);
+        }
+        const data = await fallbackRes.json();
+        msgBody.innerHTML = formatMarkdown(data.response);
+        await refreshTraces();
+        refreshHeaderCounts();
+      } catch (fallbackErr) {
+        msgBody.innerHTML = `<span style="color:var(--accent-red)">Error: ${escapeHtml(fallbackErr.message)}</span>`;
+      }
     }
+  } finally {
+    isSending = false;
+    sendBtn.disabled = false;
+    sendBtn.textContent = 'Send';
+    chatMessages.scrollTop = chatMessages.scrollHeight;
   }
 });
 
 function handleStreamEvent(eventType, data, msgBody) {
   if (eventType === 'tool_start') {
-    addLiveTraceCard(data.tool_name, 'running', data.args);
-    msgBody.innerHTML = `<em>Calling tool <strong>${data.tool_name}</strong>...</em>`;
+    addLiveTraceCard(data.step, data.tool_name, data.args);
+    msgBody.innerHTML = `<em>Calling tool <strong>${escapeHtml(data.tool_name)}</strong>...</em>`;
+    chatMessages.scrollTop = chatMessages.scrollHeight;
   } else if (eventType === 'tool_end') {
-    updateLiveTraceCard(data.tool_name, data.ok, data.latency_ms);
+    updateLiveTraceCard(data.step, data.tool_name, data.ok, data.latency_ms);
   } else if (eventType === 'done') {
     msgBody.innerHTML = formatMarkdown(data.response);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
   }
 }
 
@@ -188,35 +422,66 @@ function appendAssistantPlaceholder() {
   return div;
 }
 
-function formatMarkdown(text) {
-  if (!text) return '';
-  return text
-    .replace(/\n\n/g, '<br><br>')
-    .replace(/\n/g, '<br>')
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/`(.*?)`/g, '<code style="background:#1e293b;padding:2px 5px;border-radius:4px;color:#38bdf8;">$1</code>');
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-function addLiveTraceCard(toolName, status, args) {
+function formatMarkdown(text) {
+  if (!text) return '';
+  let safe = escapeHtml(text);
+
+  // Extract fenced code blocks first
+  const codeBlocks = [];
+  safe = safe.replace(/```[\w-]*\r?\n([\s\S]*?)```/g, (_, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push(`<pre><code>${code.trim()}</code></pre>`);
+    return `@@CODEBLOCK_${idx}@@`;
+  });
+
+  // Inline formatting
+  safe = safe
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+    .replace(/`([^`]+)`/g, '<code style="background:#0b1120;padding:2px 5px;border-radius:4px;color:#38bdf8;">$1</code>')
+    .replace(/^### (.*)$/gm, '<strong style="font-size:14.5px;color:#e2e8f0;display:block;margin-top:8px;">$1</strong>')
+    .replace(/^## (.*)$/gm, '<strong style="font-size:15px;color:#fff;display:block;margin-top:10px;">$1</strong>')
+    .replace(/^- (.*)$/gm, '<li>$1</li>')
+    .replace(/(<li>.*<\/li>(\r?\n)?)+/g, m => `<ul>${m.replace(/\r?\n/g, '')}</ul>`)
+    .replace(/\r?\n\r?\n/g, '<br><br>')
+    .replace(/\r?\n/g, '<br>');
+
+  // Restore code blocks
+  codeBlocks.forEach((html, idx) => {
+    safe = safe.replace(`@@CODEBLOCK_${idx}@@`, html);
+  });
+
+  return safe;
+}
+
+function addLiveTraceCard(step, toolName, args) {
   if (tracesContainer.querySelector('.empty-state')) {
     tracesContainer.innerHTML = '';
   }
   const item = document.createElement('div');
   item.className = 'trace-item';
-  item.id = `trace-${toolName}`;
+  item.dataset.traceKey = `${step}-${toolName}`;
   item.innerHTML = `
     <div class="trace-item-header">
-      <span class="trace-tool">🔧 ${toolName}</span>
+      <span class="trace-tool">🔧 #${escapeHtml(step || '?')} · ${escapeHtml(toolName)}</span>
       <span class="trace-ms">running...</span>
     </div>
     <div style="font-size:11px;color:#94a3b8;">Arguments:</div>
-    <pre class="trace-json">${JSON.stringify(args, null, 2)}</pre>
+    <pre class="trace-json">${escapeHtml(JSON.stringify(args, null, 2))}</pre>
   `;
   tracesContainer.prepend(item);
 }
 
-function updateLiveTraceCard(toolName, ok, latency) {
-  const item = document.getElementById(`trace-${toolName}`);
+function updateLiveTraceCard(step, toolName, ok, latency) {
+  const item = tracesContainer.querySelector(`[data-trace-key="${step}-${toolName}"]`);
   if (item) {
     const msSpan = item.querySelector('.trace-ms');
     if (msSpan) msSpan.textContent = `${latency}ms (${ok ? 'OK' : 'FAIL'})`;
@@ -229,18 +494,20 @@ async function refreshTraces() {
     if (!res.ok) return;
     const data = await res.json();
     traceCountPill.textContent = `${data.count} steps`;
+    if (mobileTraceCount) mobileTraceCount.textContent = String(data.count);
+    if (collapsedTraceCount) collapsedTraceCount.textContent = String(data.count);
 
     if (data.traces.length > 0) {
-      tracesContainer.innerHTML = data.traces.map((t, idx) => `
+      tracesContainer.innerHTML = data.traces.map(t => `
         <div class="trace-item">
           <div class="trace-item-header">
-            <span class="trace-tool">#${t.step_number} · ${t.tool_name}</span>
+            <span class="trace-tool">#${t.step_number} · ${escapeHtml(t.tool_name)}</span>
             <span class="trace-ms">${t.latency_ms}ms</span>
           </div>
           <div style="font-size:11px;color:#94a3b8;">Input:</div>
-          <pre class="trace-json">${JSON.stringify(t.args_json, null, 2)}</pre>
+          <pre class="trace-json">${escapeHtml(JSON.stringify(t.args_json, null, 2))}</pre>
           <div style="font-size:11px;color:#94a3b8;margin-top:4px;">Result:</div>
-          <pre class="trace-json">${JSON.stringify(t.result_json, null, 2)}</pre>
+          <pre class="trace-json">${escapeHtml(JSON.stringify(t.result_json, null, 2))}</pre>
         </div>
       `).join('');
     }
@@ -257,17 +524,17 @@ async function loadServices() {
     catalogContainer.innerHTML = data.services.map(s => `
       <div class="svc-card">
         <div class="svc-header">
-          <span class="svc-name">${s.name}</span>
-          <span class="svc-slo">SLO: ${s.slo_availability}%</span>
+          <span class="svc-name">${escapeHtml(s.name)}</span>
+          <span class="svc-slo">SLO: ${escapeHtml(s.slo_availability)}%</span>
         </div>
-        <p style="font-size:12px;color:#cbd5e1;">${s.description}</p>
+        <p style="font-size:12px;color:#cbd5e1;">${escapeHtml(s.description)}</p>
         <div class="svc-meta">
-          <div>Team: <strong style="color:#fff">${s.team}</strong></div>
-          <div>On-Call: <code style="color:#38bdf8">${s.oncall}</code></div>
-          <div>Repo: <span style="font-family:var(--font-mono)">${s.repo}</span></div>
+          <div>Team: <strong style="color:#fff">${escapeHtml(s.team)}</strong></div>
+          <div>On-Call: <code style="color:#38bdf8">${escapeHtml(s.oncall)}</code></div>
+          <div>Repo: <span style="font-family:var(--font-mono)">${escapeHtml(s.repo)}</span></div>
         </div>
         <div class="svc-deps">
-          ${s.depends_on.map(d => `<span class="dep-tag">${d}</span>`).join('')}
+          ${(s.depends_on || []).map(d => `<span class="dep-tag">${escapeHtml(d)}</span>`).join('')}
         </div>
       </div>
     `).join('');
@@ -286,12 +553,12 @@ async function loadTickets() {
     ticketsContainer.innerHTML = data.tickets.map(t => `
       <div class="ticket-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <strong style="color:var(--accent-amber)">${t.id}</strong>
-          <span class="dep-tag" style="background:#3b82f6;color:#fff">${t.severity || 'P3'}</span>
+          <strong style="color:var(--accent-amber)">${escapeHtml(t.id)}</strong>
+          <span class="dep-tag" style="background:#3b82f6;color:#fff">${escapeHtml(t.severity || 'P3')}</span>
         </div>
-        <div style="font-weight:600;font-size:13px;margin-bottom:6px;">${t.title}</div>
+        <div style="font-weight:600;font-size:13px;margin-bottom:6px;">${escapeHtml(t.title)}</div>
         <div style="font-size:11px;color:#94a3b8;">
-          Team: <strong>${t.team}</strong> · Status: <em>${t.status}</em> · ${t.is_draft ? '<span style="color:var(--accent-amber)">[Local Draft]</span>' : '<span style="color:var(--accent-green)">[Incident Record]</span>'}
+          Team: <strong>${escapeHtml(t.team)}</strong> · Status: <em>${escapeHtml(t.status)}</em> · ${t.is_draft ? '<span style="color:var(--accent-amber)">[Local Draft]</span>' : '<span style="color:var(--accent-green)">[Incident Record]</span>'}
         </div>
       </div>
     `).join('');
@@ -317,17 +584,17 @@ async function loadPRs() {
       return `
         <div class="pr-card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <strong style="color:var(--accent-purple)">PR #${p.number}</strong>
-            <span class="dep-tag" style="background:#1e293b;color:var(--accent-green)">Risk: ${sumRecord ? sumRecord.risk_level : p.risk_level}</span>
+            <strong style="color:var(--accent-purple)">PR #${escapeHtml(p.number)}</strong>
+            <span class="dep-tag" style="background:#1e293b;color:var(--accent-green)">Risk: ${escapeHtml(sumRecord ? sumRecord.risk_level : p.risk_level)}</span>
           </div>
-          <div style="font-size:13px;font-weight:600;margin-bottom:6px;">${p.title}</div>
-          <p style="font-size:12px;color:#cbd5e1;margin-bottom:8px;">${p.description}</p>
+          <div style="font-size:13px;font-weight:600;margin-bottom:6px;">${escapeHtml(p.title)}</div>
+          <p style="font-size:12px;color:#cbd5e1;margin-bottom:8px;">${escapeHtml(p.description)}</p>
           <div style="font-size:11px;color:#94a3b8;">
-            Author: <code>@${p.author}</code> · Files: ${p.files_changed ? p.files_changed.length : 'N/A'}
+            Author: <code>@${escapeHtml(p.author)}</code> · Files: ${p.files_changed ? p.files_changed.length : 'N/A'}
           </div>
           ${sumRecord ? `
             <div style="margin-top:8px;padding-top:8px;border-top:1px solid #334155;font-size:11px;color:#7dd3fc;">
-              <strong>Persisted Notes:</strong> ${sumRecord.risk_notes}
+              <strong>Persisted Notes:</strong> ${escapeHtml(sumRecord.risk_notes)}
             </div>
           ` : ''}
         </div>
@@ -338,6 +605,10 @@ async function loadPRs() {
   }
 }
 
+function refreshHeaderCounts() {
+  fetch('/api/tickets/all').then(r => r.json()).then(d => ticketBadge.textContent = d.count).catch(() => {});
+  fetch('/api/prs').then(r => r.json()).then(d => prBadge.textContent = d.count).catch(() => {});
+}
+
 // Initial counts fetch
-fetch('/api/tickets/all').then(r => r.json()).then(d => ticketBadge.textContent = d.count).catch(() => {});
-fetch('/api/prs').then(r => r.json()).then(d => prBadge.textContent = d.count).catch(() => {});
+refreshHeaderCounts();
