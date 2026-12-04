@@ -31,9 +31,10 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./pulseops.db"
     db_path: Path = Path(__file__).resolve().parent.parent / "pulseops.db"
 
-    # Guardrails & Timeouts
+    # Guardrails, Timeouts & MCP Transport
     max_tool_rounds: int = 6
     tool_timeout_seconds: float = 10.0
+    mcp_enabled: bool = True
 
     # Paths
     project_root: Path = Path(__file__).resolve().parent.parent

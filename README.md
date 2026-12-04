@@ -21,7 +21,8 @@
 * 🛡️ **Autonomous PR Summarization**: Produces structured change summaries and deployment risk assessments (`LOW`, `MEDIUM`, `HIGH`).
 * 🚫 **Deterministic Safety Refusal**: Intercepts out-of-scope external mutations (e.g. social media posts) and destructive operations before tool invocation.
 * 🌊 **Real-Time SSE Streaming**: Emits live tool-calling events, reasoning status, and tokens via Server-Sent Events (`POST /api/chat/stream`).
-* ⚡ **Dual Engine (Mock vs Live)**: Runs 100% offline via a deterministic mock planner (zero API keys, zero cost) or live via OpenAI (`gpt-4o`) / Grok.
+* ⚡ **Dual Engine (Mock vs Live)**: Runs 100% offline via a deterministic mock planner (zero API keys, zero cost) or live via Groq (`openai/gpt-oss-120b`), OpenAI (`gpt-4o`), or xAI Grok.
+* 🔌 **Real MCP Server + Client (Stretch Goal)**: Exposes read-only Engineering Ops tools and resources (`pulseops://services`, `pulseops://prs`) over the official Model Context Protocol (`app/mcp_server/server.py`, `stdio` transport), while keeping HITL write tools strictly inside the orchestrator's local transaction boundary.
 
 ---
 

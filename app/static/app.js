@@ -391,8 +391,8 @@ chatForm.addEventListener('submit', async (e) => {
 
 function handleStreamEvent(eventType, data, msgBody) {
   if (eventType === 'tool_start') {
-    addLiveTraceCard(data.step, data.tool_name, data.args);
-    msgBody.innerHTML = `<em>Calling tool <strong>${escapeHtml(data.tool_name)}</strong>...</em>`;
+    addLiveTraceCard(data.step, data.tool_name, data.args, data.transport);
+    msgBody.innerHTML = `<em>Calling tool <strong>${escapeHtml(data.tool_name)}</strong>${data.transport === 'mcp' ? ' via MCP' : ''}...</em>`;
     chatMessages.scrollTop = chatMessages.scrollHeight;
   } else if (eventType === 'tool_end') {
     updateLiveTraceCard(data.step, data.tool_name, data.ok, data.latency_ms);
@@ -462,7 +462,17 @@ function formatMarkdown(text) {
   return safe;
 }
 
-function addLiveTraceCard(step, toolName, args) {
+function renderTransportBadge(transport) {
+  if (transport === 'mcp') {
+    return '<span class="transport-pill transport-mcp">MCP stdio</span>';
+  }
+  if (transport === 'local_hitl') {
+    return '<span class="transport-pill transport-hitl">HITL local</span>';
+  }
+  return '<span class="transport-pill transport-local">in-process</span>';
+}
+
+function addLiveTraceCard(step, toolName, args, transport) {
   if (tracesContainer.querySelector('.empty-state')) {
     tracesContainer.innerHTML = '';
   }
@@ -471,7 +481,7 @@ function addLiveTraceCard(step, toolName, args) {
   item.dataset.traceKey = `${step}-${toolName}`;
   item.innerHTML = `
     <div class="trace-item-header">
-      <span class="trace-tool">🔧 #${escapeHtml(step || '?')} · ${escapeHtml(toolName)}</span>
+      <span class="trace-tool">🔧 #${escapeHtml(step || '?')} · ${escapeHtml(toolName)} ${renderTransportBadge(transport)}</span>
       <span class="trace-ms">running...</span>
     </div>
     <div style="font-size:11px;color:#94a3b8;">Arguments:</div>
@@ -501,7 +511,7 @@ async function refreshTraces() {
       tracesContainer.innerHTML = data.traces.map(t => `
         <div class="trace-item">
           <div class="trace-item-header">
-            <span class="trace-tool">#${t.step_number} · ${escapeHtml(t.tool_name)}</span>
+            <span class="trace-tool">#${t.step_number} · ${escapeHtml(t.tool_name)} ${renderTransportBadge(t.transport)}</span>
             <span class="trace-ms">${t.latency_ms}ms</span>
           </div>
           <div style="font-size:11px;color:#94a3b8;">Input:</div>

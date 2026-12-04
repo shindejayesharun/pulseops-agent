@@ -1,7 +1,9 @@
 import time
 import traceback
 from typing import Any, Callable, Dict, List, Optional
+from app.config import refresh_settings_if_changed, settings
 from app.db.repository import repo
+from app.mcp_server.client import mcp_client
 from app.tools.implementations import (
     create_ticket_draft,
     get_pr,
@@ -11,6 +13,11 @@ from app.tools.implementations import (
     search_docs,
     summarize_pr,
 )
+
+# Read-only engineering intelligence tools exposed via the MCP server
+MCP_TOOL_NAMES = {"search_docs", "get_service", "list_open_prs", "get_pr", "list_tickets"}
+# Write-side HITL tools retained inside the orchestrator's local transaction boundary
+HITL_WRITE_TOOLS = {"create_ticket_draft", "summarize_pr"}
 
 
 TOOL_DEFINITIONS = [
@@ -193,6 +200,16 @@ TOOL_MAPPING: Dict[str, Callable] = {
 }
 
 
+def get_tool_transport(tool_name: str) -> str:
+    """Return the active execution transport ('mcp', 'local_hitl', or 'in_process')."""
+    refresh_settings_if_changed()
+    if tool_name in HITL_WRITE_TOOLS:
+        return "local_hitl"
+    if settings.mcp_enabled and tool_name in MCP_TOOL_NAMES:
+        return "mcp"
+    return "in_process"
+
+
 def dispatch_tool(
     tool_name: str,
     args: Dict[str, Any],
@@ -203,6 +220,8 @@ def dispatch_tool(
     """
     Executes a registered tool within a safety boundary, measures execution latency,
     and persists an OpenTelemetry-style telemetry trace to SQLite.
+    Read-only intelligence tools route through the live MCP stdio server when MCP_ENABLED=true,
+    while HITL write tools execute inside the orchestrator's local transaction boundary.
     """
     if tool_name not in TOOL_MAPPING:
         err_msg = f"Security Error: Tool '{tool_name}' is not in the authorized tool allowlist."
@@ -215,18 +234,21 @@ def dispatch_tool(
                 result_json={"error": err_msg},
                 ok=False,
                 latency_ms=0.0,
-                run_id=run_id
+                run_id=run_id,
+                transport="blocked",
             )
-        return {"error": err_msg, "ok": False}
+        return {"error": err_msg, "ok": False, "transport": "blocked"}
 
     func = TOOL_MAPPING[tool_name]
+    transport = get_tool_transport(tool_name)
     start_time = time.perf_counter()
     ok = True
     result: Any = None
 
     try:
-        # Pass conversation_id to write tools for lineage tracking
-        if tool_name in ("create_ticket_draft", "summarize_pr"):
+        if transport == "mcp":
+            result = mcp_client.call_tool(tool_name, args or {})
+        elif tool_name in HITL_WRITE_TOOLS:
             args_with_ctx = dict(args)
             if "conversation_id" not in args_with_ctx:
                 args_with_ctx["conversation_id"] = conversation_id
@@ -251,12 +273,14 @@ def dispatch_tool(
             result_json=result,
             ok=ok,
             latency_ms=duration_ms,
-            run_id=run_id
+            run_id=run_id,
+            transport=transport,
         )
 
     return {
         "ok": ok,
         "tool_name": tool_name,
+        "transport": transport,
         "args_json": args,
         "result": result,
         "latency_ms": duration_ms

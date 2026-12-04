@@ -36,6 +36,7 @@ class ToolTrace(BaseModel):
     run_id: Optional[str] = None
     step_number: int
     tool_name: str
+    transport: str = "in_process"
     args_json: Dict[str, Any]
     result_json: Any
     ok: bool = True

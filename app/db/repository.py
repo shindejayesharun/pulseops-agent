@@ -107,7 +107,8 @@ class Repository:
         result_json: Any,
         ok: bool = True,
         latency_ms: float = 0.0,
-        run_id: Optional[str] = None
+        run_id: Optional[str] = None,
+        transport: str = "in_process",
     ) -> str:
         trace_id = f"trc_{uuid.uuid4().hex[:12]}"
         now = _get_utc_now()
@@ -115,14 +116,15 @@ class Repository:
         with conn:
             conn.execute(
                 """INSERT INTO tool_traces 
-                (id, conversation_id, run_id, step_number, tool_name, args_json, result_json, ok, latency_ms, created_at) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (id, conversation_id, run_id, step_number, tool_name, transport, args_json, result_json, ok, latency_ms, created_at) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     trace_id,
                     conversation_id,
                     run_id,
                     step_number,
                     tool_name,
+                    transport,
                     json.dumps(args_json),
                     json.dumps(result_json) if not isinstance(result_json, str) else result_json,
                     1 if ok else 0,

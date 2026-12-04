@@ -92,6 +92,14 @@ PulseOps follows a **Clean / Hexagonal Architecture** separating core domain log
   - An `idempotency_records` table prevents duplicate writes if an agent replays a tool call or the user retries a prompt.
   - An upstream **Policy Guard** intercepts prohibited commands (e.g. public Twitter/X broadcasts, destructive table drops) and terminates execution safely before any tools are called.
 
+### ADR 5: Hybrid Model Context Protocol (MCP) Architecture (Stretch Goal #1)
+
+* **Design**: Built a real MCP server (`app/mcp_server/server.py` using `mcp.server.mcpserver.MCPServer`) and a persistent thread-safe `stdio` client (`app/mcp_server/client.py`).
+* **Least-Privilege Boundary**:
+  - **MCP Server (`transport="mcp"`)**: Exposes the 5 read-only Engineering Intelligence tools (`search_docs`, `get_service`, `list_open_prs`, `get_pr`, `list_tickets`) with `readOnlyHint=True` annotations, plus read-only MCP Resources (`pulseops://services`, `pulseops://prs`). It can also be mounted directly in external MCP clients (Cursor, Claude Desktop).
+  - **In-Process HITL Boundary (`transport="local_hitl"`)**: Write-side draft tools (`create_ticket_draft`, `summarize_pr`) execute exclusively inside the orchestrator's local transaction and idempotency boundary, ensuring external MCP clients cannot trigger write mutations.
+* **Observability**: Every trace in `tool_traces` and the Web UI records its exact `transport` (`mcp` vs. `local_hitl`).
+
 ---
 
 ## 4. Production Readiness & Enterprise Scaling Strategy

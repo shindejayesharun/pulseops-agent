@@ -223,11 +223,25 @@ def test_gate_6_fastapi():
     assert "PulseOps" in r_ui.text
 
 
+# ── Gate 7: Live MCP Server & Client Transport ───────────────────────────────
+def test_gate_7_mcp():
+    from app.mcp_server.client import mcp_client
+    from app.tools.registry import MCP_TOOL_NAMES
+
+    tools = mcp_client.list_tools()
+    discovered = {t["name"] for t in tools}
+    assert MCP_TOOL_NAMES.issubset(discovered), f"Missing MCP tools: {MCP_TOOL_NAMES - discovered}"
+
+    res = mcp_client.call_tool("get_service", {"service_name_or_id": "checkout-api"})
+    assert res.get("found") is True
+    assert res["service"]["slo_availability"] == 99.95
+
+
 def main():
     console.print(
         Panel.fit(
             "[bold cyan]⚡ PulseOps End-to-End Master Verification Suite[/bold cyan]\n"
-            "[dim]Testing config, DB, FTS5, tools, pytest, 16 evals, and FastAPI SSE[/dim]",
+            "[dim]Testing config, DB, FTS5, tools, MCP stdio, pytest, 16 evals, and FastAPI SSE[/dim]",
             border_style="cyan"
         )
     )
@@ -240,6 +254,7 @@ def main():
     run_gate("Gate 4: Pytest Unit Test Suite", test_gate_4_pytest)
     run_gate("Gate 5: Golden Eval Harness (16/16)", test_gate_5_golden_evals)
     run_gate("Gate 6: FastAPI HTTP REST & SSE Streaming", test_gate_6_fastapi)
+    run_gate("Gate 7: MCP Stdio Server & Client Discovery", test_gate_7_mcp)
 
     t_total = round(time.perf_counter() - t_start, 2)
 
@@ -260,7 +275,7 @@ def main():
         console.print(f"\n[bold red]❌ {len(FAIL_LIST)} verification gates failed.[/bold red]")
         sys.exit(1)
     else:
-        console.print(f"\n[bold green]🎉 ALL 6 GATES PASSED! Total time: {t_total}s[/bold green]\n")
+        console.print(f"\n[bold green]🎉 ALL {len(PASS_LIST)} GATES PASSED! Total time: {t_total}s[/bold green]\n")
 
 
 if __name__ == "__main__":

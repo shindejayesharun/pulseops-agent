@@ -10,6 +10,7 @@ from app.api.routes_health import router as health_router
 from app.api.routes_traces import router as traces_router
 from app.config import settings
 from app.db.database import init_db
+from app.mcp_server.client import mcp_client
 
 
 @asynccontextmanager
@@ -17,6 +18,8 @@ async def lifespan(app: FastAPI):
     # Initialize SQLite schema and index docs on startup
     init_db()
     yield
+    # Shut down persistent MCP stdio subprocess cleanly
+    mcp_client.shutdown()
 
 
 app = FastAPI(

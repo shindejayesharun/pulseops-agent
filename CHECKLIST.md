@@ -25,6 +25,7 @@
 | **ASSUMPTIONS.md** | ✅ Verified | Explicitly documents domain bounds, synthetic corpus scope, HITL draft safety rules, and environment constraints. |
 | **No Leaked Secrets** | ✅ Verified | `.env` ignored in `.gitignore`; clean `.env.example` provided with dummy values. |
 | **Hours Logged & Timebox** | ✅ Verified | ~10.5 total hours logged in `README.md`; focused on complete, robust core. |
+| **Stretch #1: MCP Server & Client** | ✅ Verified | Official `mcp` SDK server (`app/mcp_server/server.py`) exposing 5 read tools + 2 resources over `stdio`; agent consumes via `MCPClientManager`. |
 
 ---
 

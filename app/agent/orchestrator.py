@@ -8,7 +8,7 @@ from app.agent.providers import get_llm_provider
 from app.agent.state import AgentState
 from app.config import settings
 from app.db.repository import repo
-from app.tools.registry import TOOL_DEFINITIONS, dispatch_tool
+from app.tools.registry import TOOL_DEFINITIONS, dispatch_tool, get_tool_transport
 
 
 class PulseOpsOrchestrator:
@@ -119,8 +119,14 @@ class PulseOpsOrchestrator:
             tool_args = call.get("args", {})
             call_id = call.get("id", f"call_{uuid.uuid4().hex[:8]}")
 
+            expected_transport = get_tool_transport(tool_name)
             if self.event_callback:
-                self.event_callback("tool_start", {"tool_name": tool_name, "args": tool_args, "step": step_num})
+                self.event_callback("tool_start", {
+                    "tool_name": tool_name,
+                    "args": tool_args,
+                    "step": step_num,
+                    "transport": expected_transport
+                })
 
             exec_res = dispatch_tool(
                 tool_name=tool_name,
@@ -137,7 +143,8 @@ class PulseOpsOrchestrator:
                     "tool_name": tool_name,
                     "ok": exec_res.get("ok", True),
                     "latency_ms": exec_res.get("latency_ms", 0.0),
-                    "step": step_num
+                    "step": step_num,
+                    "transport": exec_res.get("transport", expected_transport)
                 })
 
             # Append tool result to conversation history

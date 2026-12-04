@@ -51,6 +51,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
             run_id TEXT REFERENCES agent_runs(id),
             step_number INTEGER NOT NULL,
             tool_name TEXT NOT NULL,
+            transport TEXT NOT NULL DEFAULT 'in_process',
             args_json TEXT NOT NULL,
             result_json TEXT NOT NULL,
             ok BOOLEAN NOT NULL DEFAULT 1,
@@ -92,6 +93,11 @@ def init_db(db_path: Optional[Path] = None) -> None:
         CREATE INDEX IF NOT EXISTS idx_traces_conv ON tool_traces(conversation_id);
         CREATE INDEX IF NOT EXISTS idx_drafts_team ON ticket_drafts(team);
         """)
+
+        # Lightweight forward migration for existing SQLite DBs missing `transport`
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(tool_traces);").fetchall()}
+        if "transport" not in cols:
+            conn.execute("ALTER TABLE tool_traces ADD COLUMN transport TEXT NOT NULL DEFAULT 'in_process';")
 
         # FTS5 Virtual Table for Markdown Documents
         conn.execute("""

@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from app.config import refresh_settings_if_changed, settings
 from app.db.database import get_db_connection
+from app.tools.registry import MCP_TOOL_NAMES
 
 router = APIRouter(prefix="/api", tags=["Health"])
 
@@ -36,6 +37,8 @@ def health_check():
             "groq": bool(settings.groq_api_key),
             "grok": bool(settings.xai_api_key),
         },
+        "mcp_enabled": settings.mcp_enabled,
+        "mcp_tools": sorted(MCP_TOOL_NAMES),
         "database_connected": db_ok,
         "version": "1.0.0"
     }
