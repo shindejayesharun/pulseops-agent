@@ -47,7 +47,7 @@ def test_gate_1_config():
     assert settings.project_root.exists(), "project_root path does not exist"
     assert settings.data_dir.exists(), "data_dir does not exist"
     assert settings.docs_dir.exists(), "docs_dir does not exist"
-    assert settings.max_tool_rounds == 6, f"unexpected max_tool_rounds: {settings.max_tool_rounds}"
+    assert settings.max_tool_rounds >= 6, f"unexpected max_tool_rounds: {settings.max_tool_rounds}"
     assert len(list(settings.docs_dir.glob("*.md"))) >= 8, "Expected at least 8 markdown docs"
 
 
@@ -164,7 +164,7 @@ def test_gate_5_golden_evals():
             if line.strip():
                 cases.append(json.loads(line))
 
-    assert len(cases) >= 16, f"Expected >= 16 golden cases, got {len(cases)}"
+    assert len(cases) >= 19, f"Expected >= 19 golden cases, got {len(cases)}"
 
     passed = 0
     for c in cases:

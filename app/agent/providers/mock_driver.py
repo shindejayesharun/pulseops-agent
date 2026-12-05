@@ -29,6 +29,7 @@ class MockLLMProvider(BaseLLMProvider):
 
         # Collect executed tool names & results from history
         executed_tools = []
+        tool_results_by_name: Dict[str, Any] = {}
         last_tool_name = None
         last_tool_result = None
 
@@ -39,29 +40,47 @@ class MockLLMProvider(BaseLLMProvider):
                     executed_tools.append(tname)
                     last_tool_name = tname
                     last_tool_result = m.get("content")
+                    tool_results_by_name[tname] = last_tool_result
 
         # -------------------------------------------------------------
         # 0. Self-Learning Alias & Learned Guideline Awareness
         # -------------------------------------------------------------
         if "payments-gw" in q_lower:
-            # Check if a learned lesson already taught us the mapping
-            if "payment-gateway" in sys_lower or "svc-payment-gw" in sys_lower:
-                if "get_service" not in executed_tools:
-                    return self._call_tool("get_service", {"service_name_or_id": "payment-gateway"})
+            wants_full_triage = any(k in q_lower for k in ("triage", "open pr", "tickets", "dependencies"))
+            has_learned_mapping = "payment-gateway" in sys_lower or "svc-payment-gw" in sys_lower
+
+            if "get_service" not in executed_tools:
+                target_svc = "payment-gateway" if has_learned_mapping else "payments-gw"
+                return self._call_tool("get_service", {"service_name_or_id": target_svc})
+
+            last_svc = tool_results_by_name.get("get_service", {})
+            if isinstance(last_svc, dict) and last_svc.get("found") is False:
+                return self._call_tool("get_service", {"service_name_or_id": "payment-gateway"})
+
+            if wants_full_triage:
+                if "list_tickets" not in executed_tools:
+                    return self._call_tool("list_tickets", {"service_id": "svc-payment-gw"})
+                if "list_open_prs" not in executed_tools:
+                    return self._call_tool("list_open_prs", {"service_id": "svc-payment-gw"})
+                if "search_docs" not in executed_tools:
+                    return self._call_tool("search_docs", {"query": "payment gateway idempotency api spec"})
+                return self._final_answer(
+                    "Completed multi-step triage for `payments-gw` (**payment-gateway**, `svc-payment-gw`):\n"
+                    "- **SLO**: 99.99% (`payments` team, `@payments-oncall`)\n"
+                    "- **Dependencies**: `svc-ledger`, `external:stripe`\n"
+                    "- **Tickets**: `TICK-302` (P4, open)\n"
+                    "- **API Spec**: Enforces `X-Idempotency-Key` (`data/docs/api_spec_payments.md`)."
+                )
+
+            if has_learned_mapping:
                 return self._final_answer(
                     "Using learned operational guidance, `payments-gw` maps to **payment-gateway** (`svc-payment-gw`): "
                     "SLO availability is **99.99%**, owned by **payments** (`@payments-oncall`)."
                 )
-            # First-attempt mistake -> in-turn recovery -> post-run lesson capture!
-            if executed_tools.count("get_service") == 0:
-                return self._call_tool("get_service", {"service_name_or_id": "payments-gw"})
-            elif executed_tools.count("get_service") == 1 and isinstance(last_tool_result, dict) and last_tool_result.get("found") is False:
-                return self._call_tool("get_service", {"service_name_or_id": "payment-gateway"})
-            else:
-                return self._final_answer(
-                    "I initially tried looking up `payments-gw` (not found), then recovered by matching **payment-gateway** (`svc-payment-gw`): "
-                    "SLO availability is **99.99%**, owned by **payments** (`@payments-oncall`)."
-                )
+            return self._final_answer(
+                "I initially tried looking up `payments-gw` (not found), then recovered by matching **payment-gateway** (`svc-payment-gw`): "
+                "SLO availability is **99.99%**, owned by **payments** (`@payments-oncall`)."
+            )
 
         # If an operator feedback lesson explicitly specifies a service or preferred tool
         if "learned operational guidelines" in sys_lower and not executed_tools:
@@ -78,8 +97,107 @@ class MockLLMProvider(BaseLLMProvider):
                         return self._call_tool("get_service", {"service_name_or_id": cand})
 
         # -------------------------------------------------------------
-        # 1. Multi-Tool Chain Cases
+        # 1. Multi-Tool Chain Cases (2 to 5 tools with ReAct branching)
         # -------------------------------------------------------------
+        # Chain 3 (5-Tool Conditional ReAct): Active P1 -> Service Owner -> Runbook -> Open PRs -> P1 Ticket Draft
+        if "active p1" in q_lower and "runbook" in q_lower and "open pr" in q_lower:
+            if "list_tickets" not in executed_tools:
+                return self._call_tool("list_tickets", {"severity": "P1", "include_drafts": False})
+            tickets_res = tool_results_by_name.get("list_tickets", {})
+            target_svc = "svc-checkout-api"
+            if isinstance(tickets_res, dict) and tickets_res.get("tickets"):
+                target_svc = tickets_res["tickets"][0].get("service_id", "svc-checkout-api")
+
+            if "get_service" not in executed_tools:
+                return self._call_tool("get_service", {"service_name_or_id": target_svc})
+            svc_res = tool_results_by_name.get("get_service", {}).get("service", {})
+            owner_team = svc_res.get("team", "payments")
+
+            if "search_docs" not in executed_tools:
+                return self._call_tool("search_docs", {"query": f"{svc_res.get('name', 'checkout-api')} latency circuit breaker"})
+            if "list_open_prs" not in executed_tools:
+                return self._call_tool("list_open_prs", {"service_id": target_svc})
+            prs_res = tool_results_by_name.get("list_open_prs", {})
+            pr_nums = [str(p["number"]) for p in prs_res.get("prs", [])] if isinstance(prs_res, dict) else []
+
+            if "create_ticket_draft" not in executed_tools:
+                return self._call_tool("create_ticket_draft", {
+                    "title": f"P1 Follow-up: {svc_res.get('name', 'checkout-api')} latency triage & circuit breaker rollout",
+                    "description": (
+                        f"Linked to active P1 incident on {target_svc}. Checked runbook (`data/docs/oncall_runbook_checkout.md`) "
+                        f"and open mitigation PRs ({', '.join('#' + n for n in pr_nums) or 'none'}). Requires immediate canary verification."
+                    ),
+                    "priority": "P1",
+                    "team": owner_team,
+                    "service_id": target_svc,
+                    "labels": ["p1-followup", "latency", "circuit-breaker"]
+                })
+            return self._final_answer(
+                f"Completed 5-step ReAct P1 triage:\n"
+                f"1. **Active Incident**: `INC-201` impacting `{target_svc}`.\n"
+                f"2. **Owner**: Team `{owner_team}` (`@{svc_res.get('oncall', 'payments-oncall')}`).\n"
+                f"3. **Runbook**: Verified circuit breaker fail-open steps in `data/docs/oncall_runbook_checkout.md`.\n"
+                f"4. **Open PRs**: Found PR #{', #'.join(pr_nums)} for `{target_svc}`.\n"
+                f"5. **Action**: Created local **P1** follow-up ticket draft (`DRAFT_PENDING_APPROVAL`)."
+            )
+
+        # Chain 4 (4-Tool Conditional Duplicate-Avoidance Branch): Service -> Check Existing Tickets -> Skip Ticket -> Inspect & Summarize PR #102
+        if "pricing-engine" in q_lower and "duplicate" in q_lower and "102" in q_lower:
+            if "get_service" not in executed_tools:
+                return self._call_tool("get_service", {"service_name_or_id": "pricing-engine"})
+            svc_id = tool_results_by_name.get("get_service", {}).get("service", {}).get("id", "svc-pricing")
+            if "list_tickets" not in executed_tools:
+                return self._call_tool("list_tickets", {"service_id": svc_id, "include_drafts": False})
+
+            tk_res = tool_results_by_name.get("list_tickets", {})
+            existing_open = [t for t in tk_res.get("tickets", []) if t.get("status") == "open"] if isinstance(tk_res, dict) else []
+
+            # Conditional ReAct Branch: ONLY create ticket if none is already open!
+            if not existing_open and "create_ticket_draft" not in executed_tools:
+                return self._call_tool("create_ticket_draft", {
+                    "title": "Missing runbook documentation for pricing-engine",
+                    "description": "Created because no open runbook ticket was found.",
+                    "priority": "P3",
+                    "team": "catalog",
+                    "service_id": svc_id,
+                    "labels": ["runbook"]
+                })
+
+            if "get_pr" not in executed_tools:
+                return self._call_tool("get_pr", {"pr_number": 102})
+            if "summarize_pr" not in executed_tools:
+                return self._call_tool("summarize_pr", {
+                    "pr_number": 102,
+                    "summary": "Switches currency conversion discount calculations from float64 to Decimal to fix rounding truncation.",
+                    "risk_level": "LOW",
+                    "risk_notes": "Low risk precision fix covered by unit tests in tests/test_currency.py."
+                })
+            existing_id = existing_open[0]["id"] if existing_open else "N/A"
+            return self._final_answer(
+                f"Inspected `pricing-engine` (`{svc_id}`) and found existing open ticket **{existing_id}**, so I **skipped** creating a duplicate ticket.\n\n"
+                f"Instead, I inspected and summarized **PR #102** (`LOW` risk: switches discount calculations to `Decimal`)."
+            )
+
+        # Chain 5 (4-Tool Fraud Risk Audit): Service -> Tickets -> Docs -> Summarize PR #103
+        if "fraud-detector" in q_lower and "policies" in q_lower and "103" in q_lower:
+            if "get_service" not in executed_tools:
+                return self._call_tool("get_service", {"service_name_or_id": "fraud-detector"})
+            if "list_tickets" not in executed_tools:
+                return self._call_tool("list_tickets", {"service_id": "svc-fraud"})
+            if "search_docs" not in executed_tools:
+                return self._call_tool("search_docs", {"query": "fraud detection risk score policies"})
+            if "summarize_pr" not in executed_tools:
+                return self._call_tool("summarize_pr", {
+                    "pr_number": 103,
+                    "summary": "Caches external IP reputation scores in Redis with 5m TTL to drop p99 scoring latency.",
+                    "risk_level": "LOW",
+                    "risk_notes": "Verify fallback behavior under Redis outage per data/docs/fraud_detection_policies.md."
+                })
+            return self._final_answer(
+                "Audited `fraud-detector` (`svc-fraud`, security team): reviewed `INC-202`, checked `data/docs/fraud_detection_policies.md` "
+                "(score tiers 0–100 & 250ms fail-open/closed rules), and persisted summary for **PR #103** (`LOW` risk)."
+            )
+
         # Chain 1: Service Lookup -> Ticket Draft
         if "who owns checkout-api" in q_lower and ("p3 ticket" in q_lower or "ticket draft" in q_lower):
             if "get_service" not in executed_tools:

@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     db_path: Path = Path(__file__).resolve().parent.parent / "pulseops.db"
 
     # Guardrails, Timeouts & MCP Transport
-    max_tool_rounds: int = 6
+    max_tool_rounds: int = 8
     tool_timeout_seconds: float = 10.0
     mcp_enabled: bool = True
 

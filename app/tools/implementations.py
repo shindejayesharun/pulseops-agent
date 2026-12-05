@@ -24,6 +24,19 @@ def _load_json_data(filename: str) -> List[Dict[str, Any]]:
         return json.load(f)
 
 
+def _resolve_service_id(service_id_or_name: str) -> str:
+    """Resolve a service name or ID (e.g. 'pricing-engine') to its canonical catalog ID ('svc-pricing')."""
+    target = service_id_or_name.strip().lower()
+    services = _load_json_data("services.json")
+    for s in services:
+        if s["id"].lower() == target or s["name"].lower() == target:
+            return s["id"].lower()
+    for s in services:
+        if target in s["id"].lower() or target in s["name"].lower():
+            return s["id"].lower()
+    return target
+
+
 # --- Tool 1: search_docs ---
 def search_docs(query: str, top_k: int = 3) -> Dict[str, Any]:
     """Search internal engineering documentation and runbooks for answers and triage instructions."""
@@ -68,7 +81,7 @@ def list_open_prs(service_id: Optional[str] = None) -> Dict[str, Any]:
     open_prs = [p for p in prs if p.get("status") == "open"]
 
     if validated.service_id:
-        target_svc = validated.service_id.strip().lower()
+        target_svc = _resolve_service_id(validated.service_id)
         open_prs = [p for p in open_prs if target_svc in p.get("service_id", "").lower()]
 
     return {
@@ -217,11 +230,12 @@ def list_tickets(
         include_drafts=include_drafts
     )
     raw_tickets = _load_json_data("tickets.json")
+    resolved_svc = _resolve_service_id(validated.service_id) if validated.service_id else None
     results = []
 
     # 1. Process active/historical tickets from dataset
     for t in raw_tickets:
-        if validated.service_id and validated.service_id.lower() not in t.get("service_id", "").lower():
+        if resolved_svc and resolved_svc not in t.get("service_id", "").lower():
             continue
         if validated.severity and validated.severity.upper() != t.get("severity", "").upper():
             continue
@@ -239,7 +253,8 @@ def list_tickets(
     if validated.include_drafts:
         local_drafts = repo.list_ticket_drafts()
         for d in local_drafts:
-            if validated.service_id and d.get("service_id") and validated.service_id.lower() not in d["service_id"].lower():
+            draft_svc = (d.get("service_id") or "").lower()
+            if resolved_svc and resolved_svc not in draft_svc:
                 continue
             if validated.severity and validated.severity.upper() != d.get("priority", "").upper():
                 continue
