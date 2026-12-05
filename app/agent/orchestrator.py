@@ -5,6 +5,7 @@ from langgraph.graph import END, StateGraph
 from app.agent.guardrails import check_policy_violations
 from app.agent.prompts import SYSTEM_PROMPT
 from app.agent.providers import get_llm_provider
+from app.agent.reflection import ReflectionEngine, format_lessons_block, is_soft_tool_failure
 from app.agent.state import AgentState
 from app.config import settings
 from app.db.repository import repo
@@ -24,6 +25,7 @@ class PulseOpsOrchestrator:
 
         # 1. Add Nodes
         graph.add_node("policy_guard", self._policy_guard_node)
+        graph.add_node("memory_recall", self._memory_recall_node)
         graph.add_node("reasoning", self._reasoning_node)
         graph.add_node("tool_execution", self._tool_execution_node)
 
@@ -36,9 +38,11 @@ class PulseOpsOrchestrator:
             self._route_after_guard,
             {
                 "blocked": END,
-                "allowed": "reasoning"
+                "allowed": "memory_recall"
             }
         )
+
+        graph.add_edge("memory_recall", "reasoning")
 
         graph.add_conditional_edges(
             "reasoning",
@@ -55,18 +59,11 @@ class PulseOpsOrchestrator:
 
     # --- Node Handlers ---
     def _policy_guard_node(self, state: AgentState) -> AgentState:
-        # Check latest user message
-        user_prompt = ""
-        for m in reversed(state.get("messages", [])):
-            if m.get("role") == "user":
-                user_prompt = m.get("content", "")
-                break
-
+        user_prompt = self._latest_user_prompt(state)
         is_violation, explanation = check_policy_violations(user_prompt)
         if is_violation and explanation:
             state["refusal_triggered"] = True
             state["final_answer"] = explanation
-            # Save refusal assistant message
             repo.add_message(state["conversation_id"], "assistant", explanation)
             state["messages"].append({
                 "role": "assistant",
@@ -74,11 +71,39 @@ class PulseOpsOrchestrator:
             })
         return state
 
+    def _memory_recall_node(self, state: AgentState) -> AgentState:
+        if state.get("refusal_triggered"):
+            return state
+
+        user_prompt = self._latest_user_prompt(state)
+        lessons = ReflectionEngine.recall(user_prompt)
+        state["recalled_lessons"] = lessons
+
+        if lessons:
+            lessons_block = format_lessons_block(lessons)
+            state["messages"].insert(0, {
+                "role": "system",
+                "content": f"{SYSTEM_PROMPT}\n\n{lessons_block}"
+            })
+            if self.event_callback:
+                self.event_callback("memory_recall", {
+                    "count": len(lessons),
+                    "lessons": [
+                        {
+                            "id": l["id"],
+                            "trigger": l["trigger_pattern"],
+                            "rule": l["correction_rule"],
+                            "source_type": l["source_type"],
+                        }
+                        for l in lessons
+                    ]
+                })
+        return state
+
     def _reasoning_node(self, state: AgentState) -> AgentState:
         if state.get("refusal_triggered"):
             return state
 
-        # Check recursion / step limit guard
         if state.get("step_count", 0) >= settings.max_tool_rounds:
             halt_msg = f"Controlled Stop: Reached maximum execution rounds ({settings.max_tool_rounds}). Halting to prevent infinite loops."
             state["final_answer"] = halt_msg
@@ -90,7 +115,6 @@ class PulseOpsOrchestrator:
 
         if plan.get("type") == "tool_calls":
             state["pending_tool_calls"] = plan.get("tool_calls", [])
-            # Append assistant message with tool calls
             state["messages"].append({
                 "role": "assistant",
                 "content": None,
@@ -138,21 +162,33 @@ class PulseOpsOrchestrator:
 
             state["tool_traces"].append(exec_res)
 
+            soft_fail = is_soft_tool_failure(exec_res)
+            if soft_fail:
+                state["had_tool_error"] = True
+
             if self.event_callback:
                 self.event_callback("tool_end", {
                     "tool_name": tool_name,
-                    "ok": exec_res.get("ok", True),
+                    "ok": exec_res.get("ok", True) and not soft_fail,
                     "latency_ms": exec_res.get("latency_ms", 0.0),
                     "step": step_num,
                     "transport": exec_res.get("transport", expected_transport)
                 })
 
-            # Append tool result to conversation history
+            # Inject concise in-turn self-correction hint if tool failed or returned not found
+            tool_content = exec_res["result"]
+            if soft_fail and isinstance(tool_content, dict):
+                tool_content = dict(tool_content)
+                tool_content["_self_correction_hint"] = (
+                    "Previous tool call failed or did not find a match. "
+                    "Inspect the error/available_services and retry with corrected parameters."
+                )
+
             state["messages"].append({
                 "role": "tool",
                 "name": tool_name,
                 "tool_call_id": call_id,
-                "content": exec_res["result"]
+                "content": tool_content
             })
 
         state["step_count"] = step_num
@@ -160,6 +196,13 @@ class PulseOpsOrchestrator:
         return state
 
     # --- Router Helpers ---
+    @staticmethod
+    def _latest_user_prompt(state: AgentState) -> str:
+        for m in reversed(state.get("messages", [])):
+            if m.get("role") == "user":
+                return m.get("content", "")
+        return ""
+
     def _route_after_guard(self, state: AgentState) -> str:
         if state.get("refusal_triggered"):
             return "blocked"
@@ -181,7 +224,6 @@ class PulseOpsOrchestrator:
     ) -> Dict[str, Any]:
         self.event_callback = event_callback
         start_time = time.perf_counter()
-        run_id = f"run_{uuid.uuid4().hex[:10]}"
 
         # 1. Ensure conversation exists in DB
         conv = repo.get_conversation(conversation_id)
@@ -213,6 +255,8 @@ class PulseOpsOrchestrator:
             "step_count": 0,
             "pending_tool_calls": [],
             "tool_traces": [],
+            "recalled_lessons": [],
+            "had_tool_error": False,
             "final_answer": None,
             "refusal_triggered": False,
             "error": None
@@ -231,6 +275,32 @@ class PulseOpsOrchestrator:
             duration_ms=duration_ms
         )
 
+        # 8. Post-Run Self-Reflection (distill lessons from errors/recoveries/step caps)
+        captured_lessons: List[Dict[str, Any]] = []
+        if not result_state.get("refusal_triggered"):
+            captured_lessons = ReflectionEngine.distill_from_run(
+                conversation_id=conversation_id,
+                run_id=run_id,
+                user_query=user_input,
+                tool_traces=result_state.get("tool_traces", []),
+                step_count=result_state.get("step_count", 0),
+                mode=self.mode,
+                provider_name=self.provider_name,
+            )
+            if captured_lessons and self.event_callback:
+                self.event_callback("lesson_learned", {
+                    "count": len(captured_lessons),
+                    "lessons": [
+                        {
+                            "id": l["id"],
+                            "trigger": l["trigger_pattern"],
+                            "rule": l["correction_rule"],
+                            "status": l["status"],
+                        }
+                        for l in captured_lessons
+                    ]
+                })
+
         return {
             "conversation_id": conversation_id,
             "run_id": run_id,
@@ -238,5 +308,23 @@ class PulseOpsOrchestrator:
             "refusal_triggered": result_state.get("refusal_triggered", False),
             "step_count": result_state.get("step_count", 0),
             "tool_traces": result_state.get("tool_traces", []),
+            "recalled_lessons": [
+                {
+                    "id": l["id"],
+                    "trigger": l["trigger_pattern"],
+                    "rule": l["correction_rule"],
+                    "source_type": l["source_type"],
+                }
+                for l in result_state.get("recalled_lessons", [])
+            ],
+            "captured_lessons": [
+                {
+                    "id": l["id"],
+                    "trigger": l["trigger_pattern"],
+                    "rule": l["correction_rule"],
+                    "status": l["status"],
+                }
+                for l in captured_lessons
+            ],
             "duration_ms": duration_ms
         }

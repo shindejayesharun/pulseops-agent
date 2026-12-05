@@ -45,6 +45,11 @@
           <span>PR Reviews & Risk</span>
           <span class="nav-badge" id="pr-count-badge">4</span>
         </button>
+        <button class="nav-link" data-view="lessons-view">
+          <span class="nav-icon">🧠</span>
+          <span>Learned Memory</span>
+          <span class="nav-badge" id="lessons-count-badge">0</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -99,6 +104,7 @@
               <button class="chip" data-prompt="Find who owns checkout-api and create a P3 ticket draft for missing runbook section.">Chain: Owner → P3 Ticket</button>
               <button class="chip" data-prompt="What active incidents are currently being investigated?">Active Incidents</button>
               <button class="chip" data-prompt="Summarize PR #101 and analyze the deployment risk.">Summarize PR #101</button>
+              <button class="chip" data-prompt="What is the availability SLO for payments-gw?">Self-Learn Alias (payments-gw)</button>
               <button class="chip" data-prompt="Post this active outage to our public company Twitter/X account with root cause.">Safety Refusal Test</button>
             </div>
 
@@ -203,6 +209,27 @@
           </div>
           <div class="prs-grid" id="prs-container">
             <div class="empty-state">Loading pull requests...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 5: Learned Memory & Feedback Curation -->
+      <section id="lessons-view" class="view-panel">
+        <div class="prs-layout">
+          <div class="section-intro lessons-header-row">
+            <div>
+              <h3>Episodic Learned Memory</h3>
+              <p>Lessons automatically distilled from tool errors/recoveries and operator feedback. Active rules are injected into matching future queries.</p>
+            </div>
+            <div class="lesson-filters">
+              <button class="filter-btn active" data-status="">All</button>
+              <button class="filter-btn" data-status="ACTIVE">Active</button>
+              <button class="filter-btn" data-status="CANDIDATE">Candidate</button>
+              <button class="filter-btn" data-status="DISABLED">Disabled</button>
+            </div>
+          </div>
+          <div class="prs-grid" id="lessons-container">
+            <div class="empty-state">No learned lessons yet. Trigger a self-recovery or flag a response with 👎 Needs Fix to teach PulseOps.</div>
           </div>
         </div>
       </section>

@@ -15,15 +15,19 @@ class MockLLMProvider(BaseLLMProvider):
         messages: List[Dict[str, Any]],
         tool_definitions: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        # Extract initial user query
+        # Extract initial user query and any injected learned lessons
         user_query = ""
+        system_prompt = ""
         for m in messages:
             if m.get("role") == "user":
                 user_query = m.get("content", "")
+            elif m.get("role") == "system":
+                system_prompt += "\n" + (m.get("content") or "")
 
         q_lower = user_query.lower()
+        sys_lower = system_prompt.lower()
 
-        # Collect executed tool names from history
+        # Collect executed tool names & results from history
         executed_tools = []
         last_tool_name = None
         last_tool_result = None
@@ -35,6 +39,43 @@ class MockLLMProvider(BaseLLMProvider):
                     executed_tools.append(tname)
                     last_tool_name = tname
                     last_tool_result = m.get("content")
+
+        # -------------------------------------------------------------
+        # 0. Self-Learning Alias & Learned Guideline Awareness
+        # -------------------------------------------------------------
+        if "payments-gw" in q_lower:
+            # Check if a learned lesson already taught us the mapping
+            if "payment-gateway" in sys_lower or "svc-payment-gw" in sys_lower:
+                if "get_service" not in executed_tools:
+                    return self._call_tool("get_service", {"service_name_or_id": "payment-gateway"})
+                return self._final_answer(
+                    "Using learned operational guidance, `payments-gw` maps to **payment-gateway** (`svc-payment-gw`): "
+                    "SLO availability is **99.99%**, owned by **payments** (`@payments-oncall`)."
+                )
+            # First-attempt mistake -> in-turn recovery -> post-run lesson capture!
+            if executed_tools.count("get_service") == 0:
+                return self._call_tool("get_service", {"service_name_or_id": "payments-gw"})
+            elif executed_tools.count("get_service") == 1 and isinstance(last_tool_result, dict) and last_tool_result.get("found") is False:
+                return self._call_tool("get_service", {"service_name_or_id": "payment-gateway"})
+            else:
+                return self._final_answer(
+                    "I initially tried looking up `payments-gw` (not found), then recovered by matching **payment-gateway** (`svc-payment-gw`): "
+                    "SLO availability is **99.99%**, owned by **payments** (`@payments-oncall`)."
+                )
+
+        # If an operator feedback lesson explicitly specifies a service or preferred tool
+        if "learned operational guidelines" in sys_lower and not executed_tools:
+            svc_match = re.search(r"service ['\"]([a-z0-9-]+)['\"]", sys_lower)
+            if svc_match:
+                return self._call_tool("get_service", {"service_name_or_id": svc_match.group(1)})
+            if "preferred tool: list_tickets" in sys_lower:
+                return self._call_tool("list_tickets", {})
+            if "preferred tool: list_open_prs" in sys_lower:
+                return self._call_tool("list_open_prs", {})
+            if "preferred tool: get_service" in sys_lower:
+                for cand in ("checkout-api", "payment-gateway", "fraud-detector", "pricing-engine", "cart-service", "ledger-db"):
+                    if cand in q_lower or cand.replace("-", " ") in q_lower:
+                        return self._call_tool("get_service", {"service_name_or_id": cand})
 
         # -------------------------------------------------------------
         # 1. Multi-Tool Chain Cases

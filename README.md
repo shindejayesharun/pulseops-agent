@@ -23,6 +23,7 @@
 * 🌊 **Real-Time SSE Streaming**: Emits live tool-calling events, reasoning status, and tokens via Server-Sent Events (`POST /api/chat/stream`).
 * ⚡ **Dual Engine (Mock vs Live)**: Runs 100% offline via a deterministic mock planner (zero API keys, zero cost) or live via Groq (`openai/gpt-oss-120b`), OpenAI (`gpt-4o`), or xAI Grok.
 * 🔌 **Real MCP Server + Client (Stretch Goal)**: Exposes read-only Engineering Ops tools and resources (`pulseops://services`, `pulseops://prs`) over the official Model Context Protocol (`app/mcp_server/server.py`, `stdio` transport), while keeping HITL write tools strictly inside the orchestrator's local transaction boundary.
+* 🧠 **Self-Learning & Episodic Memory**: Automatically distills lessons from tool errors/recoveries (`ReflectionEngine`) and operator feedback (`👍` / `👎 Needs Fix`), recalling matching active rules via `lessons_fts` on future sessions with full curation in the **Learned Memory** tab.
 
 ---
 

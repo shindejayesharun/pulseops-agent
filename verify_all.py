@@ -237,11 +237,35 @@ def test_gate_7_mcp():
     assert res["service"]["slo_availability"] == 99.95
 
 
+# ── Gate 8: Self-Learning & Episodic Memory Loop ─────────────────────────────
+def test_gate_8_self_learning():
+    from app.agent.orchestrator import PulseOpsOrchestrator
+    from app.db.repository import repo
+
+    # Clean existing alias lesson so we test fresh mistake -> reflection -> improvement
+    for lsn in repo.list_lessons():
+        if "payments-gw" in lsn["trigger_pattern"].lower() or "payments-gw" in lsn["correction_rule"].lower():
+            repo.delete_lesson(lsn["id"])
+
+    orch = PulseOpsOrchestrator(mode="mock")
+    turn1 = orch.run_turn("verify_sl_1", "What is the availability SLO for payments-gw?")
+    assert len(turn1["tool_traces"]) == 2
+    assert len(turn1["captured_lessons"]) == 1
+    lid = turn1["captured_lessons"][0]["id"]
+
+    turn2 = orch.run_turn("verify_sl_2", "What is the availability SLO for payments-gw?")
+    assert len(turn2["recalled_lessons"]) >= 1
+    assert len(turn2["tool_traces"]) == 1
+    assert turn2["tool_traces"][0]["result"].get("found") is True
+
+    repo.delete_lesson(lid)
+
+
 def main():
     console.print(
         Panel.fit(
             "[bold cyan]⚡ PulseOps End-to-End Master Verification Suite[/bold cyan]\n"
-            "[dim]Testing config, DB, FTS5, tools, MCP stdio, pytest, 16 evals, and FastAPI SSE[/dim]",
+            "[dim]Testing config, DB, FTS5, tools, MCP stdio, self-learning, pytest, 16 evals, and FastAPI SSE[/dim]",
             border_style="cyan"
         )
     )
@@ -255,6 +279,7 @@ def main():
     run_gate("Gate 5: Golden Eval Harness (16/16)", test_gate_5_golden_evals)
     run_gate("Gate 6: FastAPI HTTP REST & SSE Streaming", test_gate_6_fastapi)
     run_gate("Gate 7: MCP Stdio Server & Client Discovery", test_gate_7_mcp)
+    run_gate("Gate 8: Self-Learning & Episodic Memory", test_gate_8_self_learning)
 
     t_total = round(time.perf_counter() - t_start, 2)
 

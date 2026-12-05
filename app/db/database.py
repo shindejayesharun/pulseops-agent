@@ -89,9 +89,37 @@ def init_db(db_path: Optional[Path] = None) -> None:
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
 
+        CREATE TABLE IF NOT EXISTS run_feedback (
+            id TEXT PRIMARY KEY,
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            run_id TEXT REFERENCES agent_runs(id),
+            rating TEXT CHECK(rating IN ('up', 'down')) NOT NULL,
+            correction_note TEXT,
+            expected_tool TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS learned_lessons (
+            id TEXT PRIMARY KEY,
+            source_conversation_id TEXT REFERENCES conversations(id),
+            source_run_id TEXT REFERENCES agent_runs(id),
+            source_type TEXT CHECK(source_type IN ('auto_error', 'user_feedback', 'eval_failure')) NOT NULL,
+            trigger_pattern TEXT NOT NULL,
+            mistake_summary TEXT NOT NULL,
+            correction_rule TEXT NOT NULL,
+            preferred_tool TEXT,
+            confidence REAL NOT NULL DEFAULT 0.85,
+            hit_count INTEGER NOT NULL DEFAULT 0,
+            helpful_count INTEGER NOT NULL DEFAULT 0,
+            status TEXT CHECK(status IN ('CANDIDATE', 'ACTIVE', 'DISABLED')) NOT NULL DEFAULT 'ACTIVE',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
         CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id);
         CREATE INDEX IF NOT EXISTS idx_traces_conv ON tool_traces(conversation_id);
         CREATE INDEX IF NOT EXISTS idx_drafts_team ON ticket_drafts(team);
+        CREATE INDEX IF NOT EXISTS idx_lessons_status ON learned_lessons(status);
         """)
 
         # Lightweight forward migration for existing SQLite DBs missing `transport`
@@ -106,6 +134,16 @@ def init_db(db_path: Optional[Path] = None) -> None:
             title,
             path,
             content,
+            tokenize='porter unicode61'
+        );
+        """)
+
+        # FTS5 Virtual Table for Episodic Learned Lessons
+        conn.execute("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS lessons_fts USING fts5(
+            lesson_id UNINDEXED,
+            trigger_pattern,
+            correction_rule,
             tokenize='porter unicode61'
         );
         """)

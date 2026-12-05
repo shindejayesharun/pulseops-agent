@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     tool_timeout_seconds: float = 10.0
     mcp_enabled: bool = True
 
+    # Self-Learning & Episodic Memory
+    self_learning_enabled: bool = True
+    auto_promote_lessons: bool = True
+    max_recalled_lessons: int = 3
+
     # Paths
     project_root: Path = Path(__file__).resolve().parent.parent
     data_dir: Path = Path(__file__).resolve().parent.parent / "data"

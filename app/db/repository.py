@@ -256,5 +256,241 @@ class Repository:
                 (key, action_type, artifact_id, now)
             )
 
+    # --- Run Feedback & Learned Lessons (Self-Learning Memory) ---
+    def add_feedback(
+        self,
+        conversation_id: str,
+        rating: str,
+        run_id: Optional[str] = None,
+        correction_note: Optional[str] = None,
+        expected_tool: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        fb_id = f"fb_{uuid.uuid4().hex[:10]}"
+        now = _get_utc_now()
+        conn = self._conn()
+        with conn:
+            conn.execute(
+                """INSERT INTO run_feedback
+                (id, conversation_id, run_id, rating, correction_note, expected_tool, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (fb_id, conversation_id, run_id, rating, correction_note, expected_tool, now)
+            )
+        return {
+            "id": fb_id,
+            "conversation_id": conversation_id,
+            "run_id": run_id,
+            "rating": rating,
+            "correction_note": correction_note,
+            "expected_tool": expected_tool,
+            "created_at": now,
+        }
+
+    def list_feedback(self, conversation_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        conn = self._conn()
+        cur = conn.cursor()
+        if conversation_id:
+            cur.execute(
+                "SELECT * FROM run_feedback WHERE conversation_id = ? ORDER BY created_at DESC LIMIT ?",
+                (conversation_id, limit)
+            )
+        else:
+            cur.execute("SELECT * FROM run_feedback ORDER BY created_at DESC LIMIT ?", (limit,))
+        return [dict(r) for r in cur.fetchall()]
+
+    def create_or_update_lesson(
+        self,
+        source_type: str,
+        trigger_pattern: str,
+        mistake_summary: str,
+        correction_rule: str,
+        preferred_tool: Optional[str] = None,
+        status: str = "ACTIVE",
+        confidence: float = 0.85,
+        source_conversation_id: Optional[str] = None,
+        source_run_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        now = _get_utc_now()
+        conn = self._conn()
+        cur = conn.cursor()
+
+        # Deduplicate by normalized trigger + rule fingerprint
+        cur.execute(
+            """SELECT * FROM learned_lessons
+               WHERE lower(trim(trigger_pattern)) = lower(trim(?))
+                 AND lower(trim(correction_rule)) = lower(trim(?))
+               LIMIT 1""",
+            (trigger_pattern, correction_rule)
+        )
+        existing = cur.fetchone()
+        if existing:
+            new_conf = min(1.0, round(float(existing["confidence"]) + 0.05, 2))
+            new_status = "ACTIVE" if status == "ACTIVE" else existing["status"]
+            with conn:
+                conn.execute(
+                    """UPDATE learned_lessons
+                       SET confidence = ?, status = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (new_conf, new_status, now, existing["id"])
+                )
+            cur.execute("SELECT * FROM learned_lessons WHERE id = ?", (existing["id"],))
+            res = dict(cur.fetchone())
+            res["deduplicated"] = True
+            return res
+
+        lesson_id = f"LSN-{uuid.uuid4().hex[:6].upper()}"
+        with conn:
+            conn.execute(
+                """INSERT INTO learned_lessons
+                (id, source_conversation_id, source_run_id, source_type, trigger_pattern,
+                 mistake_summary, correction_rule, preferred_tool, confidence, hit_count,
+                 helpful_count, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)""",
+                (
+                    lesson_id,
+                    source_conversation_id,
+                    source_run_id,
+                    source_type,
+                    trigger_pattern.strip(),
+                    mistake_summary.strip(),
+                    correction_rule.strip(),
+                    preferred_tool,
+                    confidence,
+                    status,
+                    now,
+                    now,
+                )
+            )
+            conn.execute(
+                "INSERT INTO lessons_fts (lesson_id, trigger_pattern, correction_rule) VALUES (?, ?, ?)",
+                (lesson_id, trigger_pattern.strip(), correction_rule.strip())
+            )
+        return {
+            "id": lesson_id,
+            "source_conversation_id": source_conversation_id,
+            "source_run_id": source_run_id,
+            "source_type": source_type,
+            "trigger_pattern": trigger_pattern.strip(),
+            "mistake_summary": mistake_summary.strip(),
+            "correction_rule": correction_rule.strip(),
+            "preferred_tool": preferred_tool,
+            "confidence": confidence,
+            "hit_count": 0,
+            "helpful_count": 0,
+            "status": status,
+            "created_at": now,
+            "updated_at": now,
+            "deduplicated": False,
+        }
+
+    def search_active_lessons(self, query: str, top_k: int = 3) -> List[Dict[str, Any]]:
+        conn = self._conn()
+        cur = conn.cursor()
+
+        sanitized = "".join(c if c.isalnum() or c.isspace() else " " for c in query)
+        terms = [t for t in sanitized.split() if len(t) > 1]
+        if not terms:
+            return []
+
+        fts_match = " OR ".join(f'"{t}"*' for t in terms)
+        rows = []
+        try:
+            cur.execute(
+                """SELECT l.*, bm25(lessons_fts) as rank
+                   FROM lessons_fts
+                   JOIN learned_lessons l ON l.id = lessons_fts.lesson_id
+                   WHERE lessons_fts MATCH ? AND l.status = 'ACTIVE'
+                   ORDER BY rank ASC, l.confidence DESC, l.helpful_count DESC
+                   LIMIT ?""",
+                (fts_match, top_k)
+            )
+            rows = [dict(r) for r in cur.fetchall()]
+        except Exception:
+            rows = []
+
+        # Fallback keyword overlap if FTS returns nothing
+        if not rows:
+            cur.execute("SELECT * FROM learned_lessons WHERE status = 'ACTIVE' ORDER BY confidence DESC, updated_at DESC")
+            all_active = [dict(r) for r in cur.fetchall()]
+            q_terms = {t.lower() for t in terms}
+            scored = []
+            for item in all_active:
+                hay = f"{item['trigger_pattern']} {item['correction_rule']}".lower()
+                hits = sum(1 for t in q_terms if t in hay)
+                if hits > 0:
+                    scored.append((hits, item))
+            scored.sort(key=lambda x: x[0], reverse=True)
+            rows = [x[1] for x in scored[:top_k]]
+
+        return rows
+
+    def list_lessons(self, status: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+        conn = self._conn()
+        cur = conn.cursor()
+        if status:
+            cur.execute(
+                "SELECT * FROM learned_lessons WHERE status = ? ORDER BY updated_at DESC LIMIT ?",
+                (status, limit)
+            )
+        else:
+            cur.execute("SELECT * FROM learned_lessons ORDER BY updated_at DESC LIMIT ?", (limit,))
+        return [dict(r) for r in cur.fetchall()]
+
+    def get_lesson(self, lesson_id: str) -> Optional[Dict[str, Any]]:
+        conn = self._conn()
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM learned_lessons WHERE id = ?", (lesson_id,))
+        row = cur.fetchone()
+        return dict(row) if row else None
+
+    def update_lesson(
+        self,
+        lesson_id: str,
+        status: Optional[str] = None,
+        correction_rule: Optional[str] = None,
+        trigger_pattern: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        existing = self.get_lesson(lesson_id)
+        if not existing:
+            return None
+        now = _get_utc_now()
+        new_status = status or existing["status"]
+        new_rule = correction_rule.strip() if correction_rule else existing["correction_rule"]
+        new_trigger = trigger_pattern.strip() if trigger_pattern else existing["trigger_pattern"]
+
+        conn = self._conn()
+        with conn:
+            conn.execute(
+                """UPDATE learned_lessons
+                   SET status = ?, correction_rule = ?, trigger_pattern = ?, updated_at = ?
+                   WHERE id = ?""",
+                (new_status, new_rule, new_trigger, now, lesson_id)
+            )
+            conn.execute("DELETE FROM lessons_fts WHERE lesson_id = ?", (lesson_id,))
+            conn.execute(
+                "INSERT INTO lessons_fts (lesson_id, trigger_pattern, correction_rule) VALUES (?, ?, ?)",
+                (lesson_id, new_trigger, new_rule)
+            )
+        return self.get_lesson(lesson_id)
+
+    def delete_lesson(self, lesson_id: str) -> bool:
+        conn = self._conn()
+        with conn:
+            cur = conn.execute("DELETE FROM learned_lessons WHERE id = ?", (lesson_id,))
+            conn.execute("DELETE FROM lessons_fts WHERE lesson_id = ?", (lesson_id,))
+            return cur.rowcount > 0
+
+    def increment_lesson_hit(self, lesson_id: str) -> None:
+        conn = self._conn()
+        with conn:
+            conn.execute("UPDATE learned_lessons SET hit_count = hit_count + 1 WHERE id = ?", (lesson_id,))
+
+    def increment_lesson_helpful(self, lesson_id: str) -> None:
+        conn = self._conn()
+        with conn:
+            conn.execute(
+                "UPDATE learned_lessons SET helpful_count = helpful_count + 1, confidence = MIN(1.0, confidence + 0.05) WHERE id = ?",
+                (lesson_id,)
+            )
+
 
 repo = Repository()

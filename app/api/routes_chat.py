@@ -27,6 +27,8 @@ class ChatResponse(BaseModel):
     refusal_triggered: bool
     step_count: int
     tool_traces: List[Dict[str, Any]]
+    recalled_lessons: List[Dict[str, Any]] = []
+    captured_lessons: List[Dict[str, Any]] = []
     duration_ms: float
 
 
@@ -43,6 +45,8 @@ def chat_endpoint(req: ChatRequest):
             refusal_triggered=res["refusal_triggered"],
             step_count=res["step_count"],
             tool_traces=res["tool_traces"],
+            recalled_lessons=res.get("recalled_lessons", []),
+            captured_lessons=res.get("captured_lessons", []),
             duration_ms=res["duration_ms"],
         )
     except Exception as e:

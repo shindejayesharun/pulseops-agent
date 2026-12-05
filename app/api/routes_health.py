@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from app.config import refresh_settings_if_changed, settings
 from app.db.database import get_db_connection
+from app.db.repository import repo
 from app.tools.registry import MCP_TOOL_NAMES
 
 router = APIRouter(prefix="/api", tags=["Health"])
@@ -39,6 +40,9 @@ def health_check():
         },
         "mcp_enabled": settings.mcp_enabled,
         "mcp_tools": sorted(MCP_TOOL_NAMES),
+        "self_learning_enabled": settings.self_learning_enabled,
+        "auto_promote_lessons": settings.auto_promote_lessons,
+        "active_lessons_count": len(repo.list_lessons(status="ACTIVE")) if db_ok else 0,
         "database_connected": db_ok,
         "version": "1.0.0"
     }

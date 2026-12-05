@@ -72,3 +72,30 @@ class IdempotencyRecord(BaseModel):
     action_type: str
     artifact_id: str
     created_at: str
+
+
+class RunFeedback(BaseModel):
+    id: str
+    conversation_id: str
+    run_id: Optional[str] = None
+    rating: Literal["up", "down"]
+    correction_note: Optional[str] = None
+    expected_tool: Optional[str] = None
+    created_at: str
+
+
+class LearnedLesson(BaseModel):
+    id: str
+    source_conversation_id: Optional[str] = None
+    source_run_id: Optional[str] = None
+    source_type: Literal["auto_error", "user_feedback", "eval_failure"]
+    trigger_pattern: str
+    mistake_summary: str
+    correction_rule: str
+    preferred_tool: Optional[str] = None
+    confidence: float = 0.85
+    hit_count: int = 0
+    helpful_count: int = 0
+    status: Literal["CANDIDATE", "ACTIVE", "DISABLED"] = "ACTIVE"
+    created_at: str
+    updated_at: str

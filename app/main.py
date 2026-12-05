@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.routes_artifacts import router as artifacts_router
 from app.api.routes_chat import router as chat_router
 from app.api.routes_health import router as health_router
+from app.api.routes_learning import router as learning_router
 from app.api.routes_traces import router as traces_router
 from app.config import settings
 from app.db.database import init_db
@@ -42,6 +43,7 @@ app.add_middleware(
 app.include_router(chat_router)
 app.include_router(traces_router)
 app.include_router(artifacts_router)
+app.include_router(learning_router)
 app.include_router(health_router)
 
 # Mount Static Web UI
